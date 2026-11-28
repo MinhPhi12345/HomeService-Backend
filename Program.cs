@@ -5,6 +5,8 @@ using HomeService.Api.Middleware;
 using HomeService.Api.Options;
 using HomeService.Api.Services;
 using HomeService.Api.Services.Interfaces;
+using HomeService.Api.Enums;
+using HomeService.Api.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.FileProviders;
@@ -114,14 +116,43 @@ builder.Services
         options.Events = new JwtBearerEvents
         {
             // US06 / BR-A03: tài khoản bị khóa (hoặc đã xóa) thì mọi token cũ bị từ chối ở lần gọi kế tiếp → 401
+            // US02 (bổ sung): Khách hàng/Tasker chỉ có MỘT phiên đăng nhập; đăng nhập mới làm token cũ mất hiệu lực → 401
             OnTokenValidated = async context =>
             {
                 var sub = context.Principal?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
                           ?? context.Principal?.FindFirst("sub")?.Value;
+                if (!int.TryParse(sub, out var userId)) { context.Fail("Tài khoản không còn hoạt động."); return; }
+
                 var db = context.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
-                var active = int.TryParse(sub, out var userId)
-                             && await db.Users.AnyAsync(u => u.Id == userId && u.IsActive);
-                if (!active) context.Fail("Tài khoản không còn hoạt động.");
+                var u = await db.Users.AsNoTracking()
+                    .Where(x => x.Id == userId)
+                    .Select(x => new { x.IsActive, x.Role, x.CurrentTokenHash })
+                    .FirstOrDefaultAsync();
+                if (u is null || !u.IsActive) { context.Fail("Tài khoản không còn hoạt động."); return; }
+
+                if (u.Role != UserRole.Admin)
+                {
+                    var header = context.Request.Headers.Authorization.ToString();
+                    var raw = header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? header[7..].Trim() : "";
+                    if (u.CurrentTokenHash is null || !string.Equals(u.CurrentTokenHash, SessionTokens.Hash(raw), StringComparison.Ordinal))
+                    {
+                        context.HttpContext.Items["SessionReplaced"] = true;
+                        context.Fail("Tài khoản đã đăng nhập ở thiết bị khác.");
+                    }
+                }
+            },
+
+            // Trả JSON có mã lỗi để app hiện đúng thông báo thay vì chỉ 401 trống
+            OnChallenge = async context =>
+            {
+                if (context.HttpContext.Items.ContainsKey("SessionReplaced"))
+                {
+                    context.HandleResponse();
+                    context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                    context.Response.ContentType = "application/json; charset=utf-8";
+                    await context.Response.WriteAsync(
+                        "{\"message\":\"Tài khoản đã đăng nhập ở thiết bị khác. Vui lòng đăng nhập lại.\",\"code\":\"SESSION_REPLACED\"}");
+                }
             },
         };
     });

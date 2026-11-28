@@ -9,6 +9,8 @@ using HomeService.Api.Tests.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Http;
 
 namespace HomeService.Api.Tests.Controllers;
 
@@ -16,6 +18,20 @@ namespace HomeService.Api.Tests.Controllers;
 public class AuthControllerTests : TestBase
 {
     private AuthController Create() => new(new AuthService(Db, new TokenService(JwtTestConfig.Create()), CreateOtp(), CreateVouchers()));
+
+    private AuthController CreateAs(int userId)
+    {
+        var controller = Create();
+        controller.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext
+            {
+                User = new ClaimsPrincipal(new ClaimsIdentity(
+                    new[] { new Claim(ClaimTypes.NameIdentifier, userId.ToString()) }, "test"))
+            }
+        };
+        return controller;
+    }
 
     private static RegisterRequest Register(string email) => new("Nguyễn Văn A", email, "Matkhau123", null, UserRole.Customer);
 
@@ -72,9 +88,16 @@ public class AuthControllerTests : TestBase
     }
 
     [Fact]
-    public void Logout_200()
+    public async Task Logout_200_XoaPhienDangNhap()
     {
-        Assert.IsType<OkObjectResult>(Create().Logout());
+        await Verified("lo@test.vn");                                   // kích hoạt và đăng nhập → có CurrentTokenHash
+        var user = await Fresh().Users.SingleAsync(u => u.Email == "lo@test.vn");
+        Assert.NotNull(user.CurrentTokenHash);
+
+        Assert.IsType<OkObjectResult>(await CreateAs(user.Id).Logout());
+
+        var after = await Fresh().Users.SingleAsync(u => u.Id == user.Id);
+        Assert.Null(after.CurrentTokenHash);                           // token cũ đã bị thu hồi
     }
 }
 
