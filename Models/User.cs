@@ -20,6 +20,11 @@ public class User
     /// tài khoản cũ / Admin tạo sẵn mặc định đã xác thực.
     /// </summary>
     public bool EmailVerified { get; set; } = true;
+    /// <summary>
+    /// SHA-256 (hex) của access token đang hợp lệ. Mỗi lần đăng nhập ghi đè → phiên ở thiết bị khác tự hết hiệu lực.
+    /// null = chưa đăng nhập / đã đăng xuất. Không áp dụng cho Admin.
+    /// </summary>
+    public string? CurrentTokenHash { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     // US12/US36 – điều kiện thanh toán tiền mặt (BR-P06, BR-U01)

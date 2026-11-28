@@ -48,6 +48,13 @@ public class AuthService : IAuthService
         _db = db;
         _tokenService = tokenService;
         _otp = otp;
+
+    }
+
+    public async Task LogoutAsync(int userId)
+    {
+        await _db.Users.Where(u => u.Id == userId)
+            .ExecuteUpdateAsync(s => s.SetProperty(u => u.CurrentTokenHash, (string?)null));
     }
 
     public async Task<RegisterResponse> RegisterAsync(RegisterRequest request)
@@ -111,6 +118,11 @@ public class AuthService : IAuthService
         }
 
         var (token, expiresAt) = _tokenService.GenerateAccessToken(user);
+        if (user.Role != UserRole.Admin)
+        {
+            user.CurrentTokenHash = SessionTokens.Hash(token); // đá phiên ở thiết bị khác
+            await _db.SaveChangesAsync();
+        }
         return new AuthResponse(user.Id, user.FullName, user.Email, user.Role, token, expiresAt);
     }
 
@@ -131,6 +143,11 @@ public class AuthService : IAuthService
         await _db.SaveChangesAsync();
 
         var (token, expiresAt) = _tokenService.GenerateAccessToken(user);
+        if (user.Role != UserRole.Admin)
+        {
+            user.CurrentTokenHash = SessionTokens.Hash(token); // đá phiên ở thiết bị khác
+            await _db.SaveChangesAsync();
+        }
         return new AuthResponse(user.Id, user.FullName, user.Email, user.Role, token, expiresAt);
     }
 

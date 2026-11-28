@@ -3,6 +3,7 @@ using HomeService.Api.Enums;
 using HomeService.Api.Services;
 using HomeService.Api.Services.Interfaces;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Authorization;
 
 namespace HomeService.Api.Controllers;
 
@@ -102,7 +103,13 @@ public class AuthController : ControllerBase
         return Ok(new { message = "Đặt lại mật khẩu thành công. Vui lòng đăng nhập bằng mật khẩu mới." });
     }
 
-    // US03 - Đăng xuất (client-side: xóa token; nếu cần revoke thì bổ sung bảng RefreshToken)
+    // US03 - Đăng xuất: thu hồi token ở server (xóa CurrentTokenHash) → token cũ không dùng lại được
+    [Authorize]
     [HttpPost("logout")]
-    public IActionResult Logout() => Ok(new { message = "Đăng xuất thành công." });
+    public async Task<IActionResult> Logout()
+    {
+        var sub = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? User.FindFirst("sub")?.Value;
+        if (int.TryParse(sub, out var userId)) await _authService.LogoutAsync(userId);
+        return Ok(new { message = "Đăng xuất thành công." });
+    }
 }
